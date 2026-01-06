@@ -2,9 +2,10 @@ package pom_component_parsing
 
 import (
 	"fmt"
-	"github.com/liwenson/pom_component_parsing/model"
 	"log"
 	"path/filepath"
+
+	"github.com/liwenson/pom_component_parsing/model"
 )
 
 // Dependency 表示一个Maven依赖项，包含坐标信息、子依赖和作用域。
@@ -54,7 +55,6 @@ func ScanMavenProject(dir string) ([]model.Module, error) {
 			ModuleVersion:  entry.coordinate.Version,
 			ModulePath:     filepath.Join(dir, entry.relativePath),
 			Dependencies:   convDeps(entry.children),
-			// ScanStrategy:   strategy, // 可根据需要启用扫描策略
 		})
 	}
 
@@ -62,21 +62,24 @@ func ScanMavenProject(dir string) ([]model.Module, error) {
 }
 
 // convDeps 将内部的Dependency切片转换为模型层的DependencyItem切片。
+// 传入的deps为直接依赖，其子依赖为间接依赖
 func convDeps(deps []Dependency) []model.DependencyItem {
-	var rs []model.DependencyItem
+	// 预分配切片容量，避免多次内存分配
+	rs := make([]model.DependencyItem, 0, len(deps))
 	for _, it := range deps {
-		d := _convDep(it)
+		d := _convDep(it, true) // 标记为直接依赖
 		if d == nil {
 			continue
 		}
-		//d.IsDirectDependency = true // 标记为直接依赖
 		rs = append(rs, *d)
 	}
 	return rs
 }
 
 // _convDep 辅助函数，将单个Dependency转换为模型层的DependencyItem。
-func _convDep(dep Dependency) *model.DependencyItem {
+// 使用迭代方式避免深层依赖树的递归栈溢出风险
+// isDirect: 标识是否为直接依赖
+func _convDep(dep Dependency, isDirect bool) *model.DependencyItem {
 	// 如果Dependency为空，返回nil
 	if dep.IsZero() {
 		return nil
@@ -85,9 +88,10 @@ func _convDep(dep Dependency) *model.DependencyItem {
 	// 创建DependencyItem并填充基本信息
 	d := &model.DependencyItem{
 		Component: model.Component{
-			CompName:    dep.Name(),
-			CompVersion: dep.Version,
-			EcoRepo:     EcoRepo,
+			CompName:           dep.Name(),
+			CompVersion:        dep.Version,
+			IsDirectDependency: isDirect, // 设置是否为直接依赖
+			EcoRepo:            EcoRepo,
 		},
 		IsOnline:   model.IsOnlineTrue(),
 		MavenScope: dep.Scope,
@@ -98,21 +102,62 @@ func _convDep(dep Dependency) *model.DependencyItem {
 		d.IsOnline.SetOnline(false)
 	}
 
-	// 递归转换子依赖
-	for _, it := range dep.Children {
-		dd := _convDep(it)
-		if dd == nil {
+	// 使用迭代方式处理子依赖，避免深层依赖树的递归栈溢出
+	type depItem struct {
+		dep      Dependency
+		parent   *model.DependencyItem
+		isDirect bool // 当前依赖项是否为直接依赖
+	}
+
+	// 使用栈结构进行迭代，子依赖均为间接依赖
+	stack := make([]depItem, 0, len(dep.Children))
+	for _, child := range dep.Children {
+		stack = append(stack, depItem{dep: child, parent: d, isDirect: false})
+	}
+
+	for len(stack) > 0 {
+		// 弹出栈顶元素
+		n := len(stack) - 1
+		item := stack[n]
+		stack = stack[:n]
+
+		// 跳过空依赖
+		if item.dep.IsZero() {
 			continue
 		}
-		d.Dependencies = append(d.Dependencies, *dd)
+
+		// 转换当前依赖
+		childDep := &model.DependencyItem{
+			Component: model.Component{
+				CompName:           item.dep.Name(),
+				CompVersion:        item.dep.Version,
+				IsDirectDependency: item.isDirect, // 间接依赖设置为false
+				EcoRepo:            EcoRepo,
+			},
+			IsOnline:   model.IsOnlineTrue(),
+			MavenScope: item.dep.Scope,
+		}
+
+		// 根据作用域决定是否为在线依赖
+		if childDep.MavenScope == "test" || childDep.MavenScope == "provided" || childDep.MavenScope == "system" {
+			childDep.IsOnline.SetOnline(false)
+		}
+
+		// 添加到父依赖的子依赖列表
+		item.parent.Dependencies = append(item.parent.Dependencies, *childDep)
+
+		// 将子依赖的子节点压入栈中，均为间接依赖
+		for _, grandChild := range item.dep.Children {
+			stack = append(stack, depItem{dep: grandChild, parent: childDep, isDirect: false})
+		}
 	}
+
 	return d
 }
 
 // EcoRepo 定义了生态系统和仓库信息，用于DependencyItem。
 var EcoRepo = model.EcoRepo{
-	Ecosystem:  "maven",
-	Repository: "",
+	Ecosystem: "maven",
 }
 
 // ErrInspection 表示依赖检查失败的错误。

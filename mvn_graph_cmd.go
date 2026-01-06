@@ -39,17 +39,8 @@ func (m PluginGraphCmd) RunC() error {
 		args = append(args, strings.Join(m.Profiles, ","))
 	}
 
-	// 获取 Maven 命令执行实例
-	cmd := m.MavenCmdInfo.Command(args...)
-	cmd.Dir = m.ScanDir
-	utils.SetPGid(cmd)
-
-	// 将命令的标准输出和标准错误输出指向对应的输出流
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
 	// 打印启动命令的信息
-	log.Printf("开始执行命令: %s, 目录: %s\n", cmd.String(), cmd.Dir)
+	log.Printf("开始执行命令: %s, 目录: %s\n", args, m.ScanDir)
 
 	// 创建上下文，以便可以在超时后取消命令执行
 	ctx := context.Background()
@@ -59,7 +50,10 @@ func (m PluginGraphCmd) RunC() error {
 		defer cancel()
 	}
 
-	// 关联上下文到命令，以便在上下文取消时终止命令
+	// 获取 Maven 命令执行实例并关联上下文
+	cmd := m.MavenCmdInfo.Command(args...)
+	cmd.Dir = m.ScanDir
+	utils.SetPGid(cmd)
 	cmd = exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
 
 	// 重新设置命令的工作目录与 PGid

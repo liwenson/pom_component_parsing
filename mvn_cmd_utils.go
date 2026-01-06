@@ -5,6 +5,7 @@ package pom_component_parsing
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,7 +165,7 @@ func executeMvnVersion(mvnPath string, javaHome string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", ErrCheckMvnVersion, err)
 		}
-	case <-time.After(8 * time.Second):
+	case <-time.After(10 * time.Second):
 		// 超时时强制结束进程
 		if err := cmd.Process.Kill(); err != nil {
 			return "", fmt.Errorf("无法终止超时的 Maven 进程: %w", err)
@@ -182,7 +183,9 @@ func checkMvnVersion(mvnPath string, javaHome string) (string, error) {
 	if err != nil {
 		// 在 Unix 类系统上尝试修改文件权限后重试
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-			_ = os.Chmod(mvnPath, 0755)
+			if chmodErr := os.Chmod(mvnPath, 0755); chmodErr != nil {
+				log.Printf("修改 Maven 文件权限失败: %v\n", chmodErr)
+			}
 			output, err = executeMvnVersion(mvnPath, javaHome)
 		}
 		if err != nil {

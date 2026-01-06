@@ -1,11 +1,14 @@
 package pom_component_parsing
 
 import (
+	"encoding/json"
 	"fmt"
-	"github.com/liwenson/pom_component_parsing/model"
-	"github.com/liwenson/pom_component_parsing/utils"
+	"os"
 	"reflect"
 	"testing"
+
+	"github.com/liwenson/pom_component_parsing/model"
+	"github.com/liwenson/pom_component_parsing/utils"
 )
 
 func TestDependency_IsZero(t *testing.T) {
@@ -82,10 +85,9 @@ func Test_convDeps(t *testing.T) {
 			want: []model.DependencyItem{
 				{
 					Component: model.Component{
-						CompName:           "com.example:test",
-						CompVersion:        "1.0.0",
-						IsDirectDependency: true,
-						EcoRepo:            EcoRepo,
+						CompName:    "com.example:test",
+						CompVersion: "1.0.0",
+						EcoRepo:     EcoRepo,
 					},
 					IsOnline:   model.IsOnlineTrue(),
 					MavenScope: "compile",
@@ -179,7 +181,7 @@ func Test_convDep(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := _convDep(tt.dep)
+			got := _convDep(tt.dep, true) // 测试时标记为直接依赖
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("_convDep() = %v, want %v", got, tt.want)
 			}
@@ -188,7 +190,7 @@ func Test_convDep(t *testing.T) {
 }
 
 func TestScanMavenProject(t *testing.T) {
-	dir := "workspace/newton_buyer"
+	dir := "workspace/booking-center"
 	modules, e := ScanMavenProject(dir)
 	if e != nil {
 		t.Errorf("组件解析失败 %v", e)
@@ -201,12 +203,17 @@ func TestScanMavenProject(t *testing.T) {
 		components = append(components, m.ComponentList()...)
 	}
 
-	components = utils.DistinctSlice(components)
+	// 使用 MergeComponents 替代 DistinctSlice，优先保留直接依赖并合并模块列表
+	components = utils.MergeComponents(components)
+	fmt.Println("components:", components)
 
-	for _, component := range components {
-		if component.IsDirectDependency {
-			fmt.Printf("component %v\n", component)
-		}
+	componentsStr, err := json.Marshal(components)
+	if err != nil {
+		fmt.Println("json marshal error:", err)
 	}
 
+	err = os.WriteFile("output.txt", componentsStr, 0644)
+	if err != nil {
+		panic(err)
+	}
 }

@@ -2,11 +2,9 @@ package pom_component_parsing
 
 import (
 	"encoding/json"
-	"os"
-	"sync"
-
 	"fmt"
 	"log"
+	"os"
 )
 
 // PluginGraphOutput 表示 Maven 依赖图的结构，从 dependency-graph.json 文件中读取
@@ -93,21 +91,19 @@ func (d *PluginGraphOutput) buildDependencyTree(id int, visited []bool, edges ma
 }
 
 // buildEdgesMap 构建从工件索引到依赖目标索引的映射，确保边的唯一性
+// 注意：此方法当前为单线程执行，无需互斥锁保护。如果未来需要并发调用，请恢复互斥锁。
 func (d *PluginGraphOutput) buildEdgesMap() map[int][]int {
-	edges := make(map[int][]int)
-	seenEdges := make(map[int64]struct{})
-	var mu sync.Mutex // 保护 seenEdges 和 edges 的并发安全
+	// 预分配 map 容量，减少扩容开销
+	edges := make(map[int][]int, len(d.Artifacts))
+	seenEdges := make(map[int64]struct{}, len(d.Dependencies))
 
 	for _, dep := range d.Dependencies {
 		uniqueKey := int64(dep.NumericFrom)<<32 | int64(dep.NumericTo)
-		mu.Lock()
 		if _, exists := seenEdges[uniqueKey]; exists {
-			mu.Unlock()
 			continue
 		}
 		seenEdges[uniqueKey] = struct{}{}
 		edges[dep.NumericFrom] = append(edges[dep.NumericFrom], dep.NumericTo)
-		mu.Unlock()
 	}
 
 	return edges

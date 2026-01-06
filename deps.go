@@ -23,8 +23,8 @@ func newDepsMap() *DepsMap {
 // 返回按照坐标排序的依赖项切片
 // 排序保证了输出的稳定性，便于后续处理和展示
 func (d *DepsMap) ListAllEntries() []depsElement {
-	// 创建结果切片
-	var rs []depsElement
+	// 预分配切片容量，避免多次内存分配
+	rs := make([]depsElement, 0, len(d.m))
 
 	// 将map中所有元素添加到切片中
 	for _, it := range d.m {
